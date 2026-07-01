@@ -1,0 +1,14 @@
+{
+  "name": "domain_length_sh",
+  "version": "1.0.0",
+  "author": "osint-platform examples",
+  "description": "Trivial offline plugin in POSIX shell — proves any runtime works.",
+  "category": "example",
+  "runtime": "sh",
+  "command": ["sh", "run.sh"],
+  "inputs": ["domain", "subdomain"],
+  "outputs": ["technology"],
+  "permissions": ["subprocess"],
+  "passive": true,
+  "tags": ["example", "shell", "offline"]
+}

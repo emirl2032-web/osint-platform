@@ -1,0 +1,15 @@
+{
+  "name": "reverse_dns_node",
+  "version": "1.0.0",
+  "author": "osint-platform examples",
+  "description": "Reverse-DNS (PTR) lookup implemented in Node.js — a polyglot plugin.",
+  "category": "dns",
+  "runtime": "node",
+  "command": ["node", "index.js"],
+  "inputs": ["ip"],
+  "outputs": ["domain"],
+  "permissions": ["network", "subprocess"],
+  "rate_limit": { "per_second": 5, "concurrency": 4 },
+  "passive": true,
+  "tags": ["example", "node"]
+}

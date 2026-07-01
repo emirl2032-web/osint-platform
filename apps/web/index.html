@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>osint-platform · console</title>
+<!--
+  Zero-build, dependency-free web console for osint-platform.
+  Open this file in a browser, point it at a running API (`osint serve`), and go.
+  No CDN, no bundler — works offline. The production app (Next.js + shadcn/ui +
+  Cytoscape.js, with the visual Workflow Builder) lives behind this as roadmap;
+  this single file is the honest, working baseline.
+-->
+<style>
+  :root{
+    --bg:#0b1020; --panel:#141a2e; --panel2:#0e1426; --ink:#e6e9f2;
+    --muted:#9aa3b7; --line:#26304d; --accent:#6366f1; --accent2:#22d3ee;
+    --green:#10b981; --red:#ef4444; --amber:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  a{color:var(--accent2)}
+  .app{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+  nav{background:var(--panel2);border-right:1px solid var(--line);padding:18px 12px}
+  .brand{font-weight:800;font-size:16px;padding:6px 10px 18px;display:flex;
+    align-items:center;gap:8px}
+  .brand .dot{width:10px;height:10px;border-radius:3px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2))}
+  nav button{display:block;width:100%;text-align:left;background:none;border:0;
+    color:var(--muted);padding:9px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+  nav button:hover{background:#172038;color:var(--ink)}
+  nav button.active{background:#1c2745;color:var(--ink)}
+  main{padding:26px 30px;overflow:auto}
+  h1{font-size:20px;margin:0 0 2px}
+  .sub{color:var(--muted);margin-bottom:20px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  input,select,textarea{background:var(--panel2);border:1px solid var(--line);
+    color:var(--ink);border-radius:9px;padding:9px 11px;font:inherit}
+  input:focus,select:focus,textarea:focus{outline:1px solid var(--accent)}
+  button.primary{background:var(--accent);border:0;color:#fff;border-radius:9px;
+    padding:9px 16px;font-weight:600;cursor:pointer}
+  button.primary:hover{filter:brightness(1.1)}
+  button.ghost{background:var(--panel);border:1px solid var(--line);color:var(--ink);
+    border-radius:9px;padding:8px 12px;cursor:pointer}
+  .grid{display:grid;gap:14px}
+  .cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .stat .n{font-size:30px;font-weight:800}
+  .stat .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted)}
+  .pill{background:#1d2742;border:1px solid var(--line);border-radius:999px;
+    padding:2px 9px;font-size:12px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  svg#graph{width:100%;height:520px;background:var(--panel2);border-radius:12px;
+    border:1px solid var(--line)}
+  .node-c{cursor:grab}
+  .edge{stroke:#2c385c;stroke-width:1.2}
+  .label{fill:#c7cfe3;font-size:9px;font-family:ui-monospace,monospace;pointer-events:none}
+  textarea{width:100%;min-height:130px;resize:vertical}
+  .muted{color:var(--muted)}
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--panel);
+    border:1px solid var(--line);padding:12px 16px;border-radius:10px;display:none}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}
+  .legend span{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  .swatch{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);
+    border-top-color:var(--accent2);border-radius:50%;animation:s .7s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav>
+    <div class="brand"><span class="dot"></span> osint-platform</div>
+    <button data-view="dashboard" class="active">Dashboard</button>
+    <button data-view="investigate">Investigate</button>
+    <button data-view="graph">Graph Explorer</button>
+    <button data-view="plugins">Plugins</button>
+    <button data-view="api">API Explorer</button>
+    <button data-view="settings">Settings</button>
+    <div style="margin-top:18px;padding:0 10px" class="muted" id="conn"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const PALETTE=["#6366f1","#ec4899","#10b981","#f59e0b","#06b6d4","#ef4444",
+  "#8b5cf6","#84cc16","#f97316","#14b8a6","#a855f7","#eab308"];
+const state={ base:localStorage.getItem("osint_base")||"http://127.0.0.1:8787",
+  key:localStorage.getItem("osint_key")||"", graph:null, types:{} };
+
+function toast(msg){const t=document.getElementById("toast");t.textContent=msg;
+  t.style.display="block";setTimeout(()=>t.style.display="none",2600);}
+
+async function api(path,method="GET",body){
+  const h={"Content-Type":"application/json"}; if(state.key)h["X-API-Key"]=state.key;
+  const r=await fetch(state.base+path,{method,headers:h,
+    body:body?JSON.stringify(body):undefined});
+  if(!r.ok)throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,200));
+  return r.json();
+}
+
+/* ---------- views ---------- */
+const views={};
+
+views.dashboard=async(el)=>{
+  el.innerHTML=`<h1>Dashboard</h1><div class="sub">Overview of your local instance</div>
+    <div class="grid cards" id="tiles"></div>`;
+  try{
+    const [p,inv]=await Promise.all([api("/plugins"),api("/investigations?limit=1")]);
+    const passive=p.plugins.filter(x=>x.passive&&!x.active).length;
+    tiles.innerHTML=tile("Plugins",p.plugins.length)+tile("Passive",passive)
+      +tile("Investigations",inv.total)+tile("API","online");
+  }catch(e){ el.querySelector("#tiles").innerHTML=
+    `<div class="card">Can't reach API at <span class="mono">${state.base}</span>.
+     Run <span class="mono">osint serve</span> and set the URL in Settings.</div>`; }
+};
+const tile=(l,n)=>`<div class="card stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+
+views.investigate=(el)=>{
+  el.innerHTML=`<h1>Investigate</h1><div class="sub">Run passive recon (default) on a target</div>
+    <div class="card"><div class="row">
+      <input id="target" placeholder="example.com, 8.8.8.8, or free text…" style="flex:1;min-width:260px">
+      <select id="type"><option value="">auto</option>
+        <option>domain</option><option>ip</option><option>url</option>
+        <option>username</option><option>text</option></select>
+      <label class="muted"><input type="checkbox" id="active"> active (opt-in)</label>
+      <button class="primary" id="run">Investigate</button>
+    </div></div>
+    <div id="out" style="margin-top:16px"></div>`;
+  el.querySelector("#run").onclick=runInvestigation;
+  el.querySelector("#target").addEventListener("keydown",e=>{if(e.key==="Enter")runInvestigation();});
+};
+
+async function runInvestigation(){
+  const target=document.getElementById("target").value.trim(); if(!target)return;
+  const type=document.getElementById("type").value;
+  const active=document.getElementById("active").checked;
+  const out=document.getElementById("out");
+  out.innerHTML=`<div class="card"><span class="spin"></span> running…</div>`;
+  try{
+    const res=await api("/investigate","POST",{target,type:type||undefined,active});
+    state.graph=res.graph; renderResult(out,res);
+  }catch(e){ out.innerHTML=`<div class="card" style="color:var(--red)">${e.message}</div>`; }
+}
+
+function renderResult(out,res){
+  const s=res.stats, by=Object.entries(s.by_type).sort((a,b)=>b[1]-a[1]);
+  out.innerHTML=`<div class="grid cards">${tile("Entities",s.entities)}
+     ${tile("Edges",s.edges)}${tile("Evidence",s.evidence)}
+     ${tile("ms",res.duration_ms||0)}</div>
+    <div class="card" style="margin-top:14px"><b>Graph</b>
+      <div id="legend" class="legend"></div><svg id="graph"></svg></div>
+    <div class="card" style="margin-top:14px"><b>Entities</b>
+      <table id="ents"><tr><th>Type</th><th>Value</th><th>Conf.</th><th>Source</th></tr>
+      ${res.graph.entities.map(e=>`<tr><td><span class="pill">${e.type}</span></td>
+        <td class="mono">${esc(e.value)}</td><td>${e.confidence}</td>
+        <td>${esc(e.source||"")}</td></tr>`).join("")}</table></div>
+    <div class="card" style="margin-top:14px"><b>Evidence &amp; sources</b>
+      <ul>${res.graph.evidence.map(v=>`<li><b>${esc(v.source_plugin||"?")}</b> ${esc(v.summary||"")}
+        ${v.url?` — <a href="${esc(v.url)}" target="_blank">source</a>`:""}</li>`).join("")||"<li>None</li>"}</ul></div>`;
+  drawGraph(res.graph);
+}
+
+views.graph=(el)=>{
+  el.innerHTML=`<h1>Graph Explorer</h1><div class="sub">Drag nodes · hover for detail</div>`;
+  if(!state.graph){el.innerHTML+=`<div class="card muted">Run an investigation first.</div>`;return;}
+  el.innerHTML+=`<div class="card"><div id="legend" class="legend"></div><svg id="graph"></svg></div>`;
+  drawGraph(state.graph);
+};
+
+views.plugins=async(el)=>{
+  el.innerHTML=`<h1>Plugins</h1><div class="sub">Installed modules</div><div id="pl" class="grid cards"></div>`;
+  try{ const {plugins}=await api("/plugins");
+    document.getElementById("pl").innerHTML=plugins.map(p=>`<div class="card">
+      <div class="row" style="justify-content:space-between">
+        <b>${p.name}</b><span class="pill">${p.active?"active":"passive"}</span></div>
+      <div class="muted" style="margin:6px 0">${esc(p.description||"")}</div>
+      <div class="muted mono" style="font-size:12px">in: ${p.inputs.join(", ")||"—"}<br>
+        out: ${p.outputs.join(", ")||"—"}</div>
+      <div style="margin-top:6px">${(p.tags||[]).map(t=>`<span class="pill" style="margin-right:4px">${t}</span>`).join("")}</div>
+    </div>`).join("");
+  }catch(e){ document.getElementById("pl").innerHTML=`<div class="card">${e.message}</div>`; }
+};
+
+views.api=(el)=>{
+  el.innerHTML=`<h1>API Explorer</h1><div class="sub">Send requests to the REST API</div>
+    <div class="card"><div class="row">
+      <select id="m"><option>GET</option><option>POST</option></select>
+      <input id="path" value="/plugins" style="flex:1" class="mono">
+      <button class="primary" id="send">Send</button></div>
+      <textarea id="body" class="mono" placeholder='{"target":"example.com","type":"domain"}'
+        style="margin-top:10px"></textarea>
+      <pre id="resp" class="mono card" style="margin-top:10px;white-space:pre-wrap;max-height:380px;overflow:auto"></pre>
+    </div>`;
+  el.querySelector("#send").onclick=async()=>{
+    const m=m_.value,path=document.getElementById("path").value;
+    let body; try{body=document.getElementById("body").value.trim()?JSON.parse(document.getElementById("body").value):undefined;}
+    catch(e){return toast("invalid JSON body");}
+    const resp=document.getElementById("resp"); resp.textContent="…";
+    try{ resp.textContent=JSON.stringify(await api(path,m,body),null,2); }
+    catch(e){ resp.textContent=e.message; }
+  };
+  window.m_=el.querySelector("#m");
+};
+
+views.settings=(el)=>{
+  el.innerHTML=`<h1>Settings</h1><div class="sub">Connection to your local API</div>
+    <div class="card grid" style="max-width:520px;gap:12px">
+      <label>API base URL<br><input id="base" value="${esc(state.base)}" style="width:100%"></label>
+      <label>API key (optional)<br><input id="key" value="${esc(state.key)}" style="width:100%"></label>
+      <div class="row"><button class="primary" id="save">Save</button>
+        <button class="ghost" id="test">Test connection</button></div>
+      <div class="muted">Start the API with <span class="mono">osint serve</span>.
+        Everything stays on your machine.</div>
+    </div>`;
+  el.querySelector("#save").onclick=()=>{
+    state.base=document.getElementById("base").value.replace(/\/$/,"");
+    state.key=document.getElementById("key").value.trim();
+    localStorage.setItem("osint_base",state.base);
+    localStorage.setItem("osint_key",state.key); updateConn(); toast("saved");
+  };
+  el.querySelector("#test").onclick=async()=>{
+    try{ await api("/health"); toast("connected ✓"); }catch(e){ toast("failed: "+e.message); }
+  };
+};
+
+/* ---------- interactive force graph (vanilla) ---------- */
+function drawGraph(g){
+  const svg=document.getElementById("graph"); if(!svg)return;
+  const W=svg.clientWidth||900,H=520;
+  const nodes=g.nodes?g.nodes:toNodes(g);
+  const links=g.links?g.links:toLinks(g);
+  const byId={}; nodes.forEach((n,i)=>{n.x=W/2+Math.cos(i)*120;n.y=H/2+Math.sin(i)*120;
+    n.vx=0;n.vy=0;byId[n.id]=n;});
+  const types=[...new Set(nodes.map(n=>n.type))];
+  document.getElementById("legend").innerHTML=types.map((t,i)=>
+    `<span><span class="swatch" style="background:${PALETTE[i%PALETTE.length]}"></span>${t}</span>`).join("");
+  const k=Math.sqrt((W*H)/Math.max(nodes.length,1));
+  for(let it=0;it<260;it++){
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+      const a=nodes[i],b=nodes[j];let dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)||.1;
+      const f=k*k/d/d*2;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;}
+    links.forEach(l=>{const a=byId[l.source],b=byId[l.target];if(!a||!b)return;
+      let dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)||.1,f=(d-k)/d*0.06;
+      a.vx-=dx*f;a.vy-=dy*f;b.vx+=dx*f;b.vy+=dy*f;});
+    nodes.forEach(n=>{n.x+=Math.max(-8,Math.min(8,n.vx));n.y+=Math.max(-8,Math.min(8,n.vy));
+      n.vx*=.85;n.vy*=.85;n.x=Math.max(20,Math.min(W-20,n.x));n.y=Math.max(20,Math.min(H-20,n.y));});
+  }
+  const ti=t=>types.indexOf(t);
+  svg.innerHTML=
+    links.map(l=>{const a=byId[l.source],b=byId[l.target];if(!a||!b)return"";
+      return `<line class="edge" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;}).join("")
+   +nodes.map(n=>`<g class="node-c" data-id="${n.id}">
+      <title>${esc(n.type)}: ${esc(n.value)}</title>
+      <circle cx="${n.x}" cy="${n.y}" r="${6+Math.min(n.degree||1,8)}"
+        fill="${PALETTE[ti(n.type)%PALETTE.length]}"/>
+      <text class="label" x="${n.x+10}" y="${n.y+3}">${esc((n.value||"").slice(0,26))}</text></g>`).join("");
+  enableDrag(svg,byId);
+}
+function toNodes(g){return g.entities.map(e=>({id:e.id,value:e.value,type:e.type,degree:1}));}
+function toLinks(g){return g.edges.map(e=>({source:e.source_id,target:e.target_id}));}
+function enableDrag(svg,byId){
+  let cur=null;
+  svg.addEventListener("mousedown",e=>{const g=e.target.closest(".node-c");if(g)cur=byId[g.dataset.id];});
+  svg.addEventListener("mousemove",e=>{if(!cur)return;const r=svg.getBoundingClientRect();
+    cur.x=e.clientX-r.left;cur.y=e.clientY-r.top;
+    const c=svg.querySelector(`[data-id="${cur.id}"]`);
+    c.querySelector("circle").setAttribute("cx",cur.x);c.querySelector("circle").setAttribute("cy",cur.y);
+    c.querySelector("text").setAttribute("x",cur.x+10);c.querySelector("text").setAttribute("y",cur.y+3);
+    svg.querySelectorAll(".edge").forEach(()=>{});});
+  window.addEventListener("mouseup",()=>cur=null);
+}
+
+/* ---------- shell ---------- */
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function updateConn(){document.getElementById("conn").innerHTML=
+  `<div style="font-size:12px">API<br><span class="mono">${esc(state.base)}</span></div>`;}
+function show(name){
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.view===name));
+  const el=document.getElementById("main"); el.innerHTML=""; views[name](el);
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.view));
+updateConn(); show("dashboard");
+</script>
+</body>
+</html>

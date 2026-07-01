@@ -1,0 +1,30 @@
+# A reusable passive domain-recon workflow.
+#   osint workflow run examples/03_domain_recon.yaml example.com -o report.html
+#
+# Steps with no dependency run concurrently. `subdomain_fp` consumes the
+# subdomains discovered by the certificate-transparency step.
+name: domain-recon-plus
+version: 1.0.0
+description: Passive footprint of a domain with second-hop subdomain fingerprinting.
+author: osint-platform
+active: false
+steps:
+  - id: dns
+    plugin: dns
+    input: $target
+  - id: whois
+    plugin: whois
+    input: $target
+  - id: certs
+    plugin: crtsh
+    input: $target
+  - id: fingerprint
+    plugin: http_fingerprint
+    input: $target
+  - id: archive
+    plugin: wayback
+    input: $target
+  - id: subdomain_fp
+    plugin: http_fingerprint
+    input: $certs
+    input_type: subdomain

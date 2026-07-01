@@ -1,0 +1,23 @@
+{
+  "name": "@osint-platform/sdk",
+  "version": "0.1.0",
+  "description": "JavaScript/TypeScript SDK for the osint-platform REST API (browser & Node 18+).",
+  "type": "module",
+  "main": "src/index.js",
+  "module": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": ["src"],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": ["osint", "dfir", "recon", "security", "sdk"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/osint-platform/osint-platform"
+  },
+  "engines": { "node": ">=18" }
+}
